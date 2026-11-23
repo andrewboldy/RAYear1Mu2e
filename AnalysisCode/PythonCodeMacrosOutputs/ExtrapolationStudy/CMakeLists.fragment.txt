@@ -1,0 +1,14 @@
+# Append ONCE to Offline/Analyses/CMakeLists.txt when using CMake.
+# The existing Analyses/src/SConscript already discovers *_module.cc and links
+# these libraries in the inspected Muse/SCons build; no SConscript edit needed.
+cet_build_plugin(ProductionFoilTruthRecoMatch art::module
+  REG_SOURCE src/ProductionFoilTruthRecoMatch_module.cc
+  LIBRARIES REG
+    art_root_io::TFileService_service
+    Offline::DataProducts
+    Offline::RecoDataProducts
+    Offline::MCDataProducts
+    Offline::GeometryService
+    Offline::StoppingTargetGeom
+    ROOT::Tree
+)

@@ -1,0 +1,265 @@
+{
+  "counts": {
+    "events": 50792,
+    "electron_direction_unknown": 0,
+    "upstream_electrons": 0,
+    "selected_no_stored_foils": 5009,
+    "selected_invalid_foil_indices": 0,
+    "selected_sim_identity_mismatch": 0,
+    "selected_stub_birth": 0,
+    "selected_active_fraction_above_one": 0,
+    "matched_only_unusable": 0,
+    "mc_steps_available": 78912,
+    "mc_steps_positive": 78875,
+    "mc_steps_zero": 37,
+    "tracks": 78971,
+    "selected": 78919,
+    "evaluable": 78912,
+    "matched": 20186,
+    "usable": 20186,
+    "missingInputs": 0,
+    "anyMatched": 18712,
+    "allMatched": 8260,
+    "zeroSelected": 3412,
+    "duplicate_ptrs_removed": 0,
+    "events_missing_assns": 0
+  },
+  "selected_truth_status": {
+    "0": 78912,
+    "7": 7
+  },
+  "saved_entry_multiplicity": {
+    "0": 58726,
+    "1": 19205,
+    "2": 981
+  },
+  "production_foils": {
+    "27": {
+      "evaluable": 1811,
+      "matched": 448,
+      "usable": 448
+    },
+    "1": {
+      "evaluable": 2843,
+      "matched": 710,
+      "usable": 710
+    },
+    "0": {
+      "evaluable": 2439,
+      "matched": 558,
+      "usable": 558
+    },
+    "13": {
+      "evaluable": 2267,
+      "matched": 580,
+      "usable": 580
+    },
+    "16": {
+      "evaluable": 2164,
+      "matched": 596,
+      "usable": 596
+    },
+    "23": {
+      "evaluable": 1979,
+      "matched": 494,
+      "usable": 494
+    },
+    "22": {
+      "evaluable": 1947,
+      "matched": 518,
+      "usable": 518
+    },
+    "25": {
+      "evaluable": 1835,
+      "matched": 491,
+      "usable": 491
+    },
+    "7": {
+      "evaluable": 2634,
+      "matched": 633,
+      "usable": 633
+    },
+    "6": {
+      "evaluable": 2526,
+      "matched": 615,
+      "usable": 615
+    },
+    "8": {
+      "evaluable": 2722,
+      "matched": 665,
+      "usable": 665
+    },
+    "30": {
+      "evaluable": 1717,
+      "matched": 434,
+      "usable": 434
+    },
+    "31": {
+      "evaluable": 1634,
+      "matched": 422,
+      "usable": 422
+    },
+    "10": {
+      "evaluable": 2541,
+      "matched": 683,
+      "usable": 683
+    },
+    "35": {
+      "evaluable": 1537,
+      "matched": 431,
+      "usable": 431
+    },
+    "26": {
+      "evaluable": 1830,
+      "matched": 468,
+      "usable": 468
+    },
+    "21": {
+      "evaluable": 2066,
+      "matched": 564,
+      "usable": 564
+    },
+    "15": {
+      "evaluable": 2240,
+      "matched": 580,
+      "usable": 580
+    },
+    "11": {
+      "evaluable": 2447,
+      "matched": 601,
+      "usable": 601
+    },
+    "4": {
+      "evaluable": 2665,
+      "matched": 651,
+      "usable": 651
+    },
+    "19": {
+      "evaluable": 2122,
+      "matched": 559,
+      "usable": 559
+    },
+    "14": {
+      "evaluable": 2174,
+      "matched": 574,
+      "usable": 574
+    },
+    "36": {
+      "evaluable": 1554,
+      "matched": 420,
+      "usable": 420
+    },
+    "29": {
+      "evaluable": 1686,
+      "matched": 442,
+      "usable": 442
+    },
+    "32": {
+      "evaluable": 1595,
+      "matched": 409,
+      "usable": 409
+    },
+    "5": {
+      "evaluable": 2585,
+      "matched": 646,
+      "usable": 646
+    },
+    "28": {
+      "evaluable": 1659,
+      "matched": 419,
+      "usable": 419
+    },
+    "20": {
+      "evaluable": 1913,
+      "matched": 538,
+      "usable": 538
+    },
+    "18": {
+      "evaluable": 2146,
+      "matched": 608,
+      "usable": 608
+    },
+    "9": {
+      "evaluable": 2597,
+      "matched": 627,
+      "usable": 627
+    },
+    "17": {
+      "evaluable": 2154,
+      "matched": 574,
+      "usable": 574
+    },
+    "2": {
+      "evaluable": 2701,
+      "matched": 661,
+      "usable": 661
+    },
+    "24": {
+      "evaluable": 1826,
+      "matched": 467,
+      "usable": 467
+    },
+    "12": {
+      "evaluable": 2411,
+      "matched": 588,
+      "usable": 588
+    },
+    "3": {
+      "evaluable": 2748,
+      "matched": 680,
+      "usable": 680
+    },
+    "34": {
+      "evaluable": 1593,
+      "matched": 412,
+      "usable": 412
+    },
+    "33": {
+      "evaluable": 1604,
+      "matched": 420,
+      "usable": 420
+    }
+  },
+  "runs": {
+    "1430": {
+      "events": 50792,
+      "tracks": 78971,
+      "selected": 78919,
+      "evaluable": 78912,
+      "matched": 20186,
+      "usable": 20186,
+      "missingInputs": 0,
+      "anyMatched": 18712,
+      "allMatched": 8260
+    }
+  },
+  "files": [
+    {
+      "file": "/exp/mu2e/data/users/aboldy/RAYear1/MDC2025Sim/B2BCeEndpointDiffEnergy/HundredThousandEvents/ext.aboldy.B2BCeEndpointDiffEnergyFullTrajectoryFull.MDC2025ba.root",
+      "events": 50792,
+      "electron_direction_unknown": 0,
+      "upstream_electrons": 0,
+      "selected_no_stored_foils": 5009,
+      "selected_invalid_foil_indices": 0,
+      "selected_sim_identity_mismatch": 0,
+      "selected_stub_birth": 0,
+      "selected_active_fraction_above_one": 0,
+      "matched_only_unusable": 0,
+      "mc_steps_available": 78912,
+      "mc_steps_positive": 78875,
+      "mc_steps_zero": 37,
+      "tracks": 78971,
+      "selected": 78919,
+      "evaluable": 78912,
+      "matched": 20186,
+      "usable": 20186,
+      "missingInputs": 0,
+      "anyMatched": 18712,
+      "allMatched": 8260,
+      "zeroSelected": 3412,
+      "duplicate_ptrs_removed": 0,
+      "events_missing_assns": 0
+    }
+  ],
+  "integrity_issues": []
+}
