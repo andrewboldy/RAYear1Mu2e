@@ -1,0 +1,16 @@
+
+TH1.Print Name  = status, Entries= 3931841, Total sum= 3.93184e+06
+ fSumw[0]=0, x=-1
+ fSumw[1]=717077, x=0
+ fSumw[2]=6767, x=1
+ fSumw[3]=0, x=2
+ fSumw[4]=0, x=3
+ fSumw[5]=43, x=4
+ fSumw[6]=888, x=5
+ fSumw[7]=12450, x=6
+ fSumw[8]=0, x=7
+ fSumw[9]=3.19462e+06, x=8
+ fSumw[10]=0, x=9
+ fSumw[11]=0, x=10
+ fSumw[12]=0, x=11
+ fSumw[13]=0, x=12

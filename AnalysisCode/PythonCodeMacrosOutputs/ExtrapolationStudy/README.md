@@ -230,6 +230,20 @@ The two principal fractions are:
 - matched / evaluable selected downstream reco electrons: conditional stored-foil
   presence fraction.
 
+The event report gives counts and fractions for any, all, and no selected tracks
+matched, with denominators labeled as either events containing selected tracks
+or all processed events. The all-match category requires at least one selected
+track; unresolved selected tracks prevent an all-match result. The no-match
+fraction over all processed events includes events with zero selected tracks.
+The selected-event categories (all, some but not all, and none) exclude those
+zero-selected events. JSON includes `event_categories` and `proportions`; each
+proportion records its numerator, denominator, and fraction on a 0-to-1 scale
+(`null` for a zero denominator).
+
+Older ROOT files without `schema_version` are accepted with a metadata warning
+after required branches are validated. Event consistency and summary checks
+still apply; explicit unsupported schema versions are rejected.
+
 Neither is a generator-level reconstruction efficiency. All counts are unweighted.
 No POT, livetime, generated-event count or event weight is guessed when a generator
 omits that information. The same truth electron can have multiple distinct fits;
@@ -330,3 +344,4 @@ All names below have the prefix `pft_`.
 | `birth_y` | global Mu2e birth coordinate, mm |
 | `birth_z` | global Mu2e birth coordinate, mm |
 | `birth_pz` | initial physical momentum, MeV/c; separates direct/reflected birth |
+

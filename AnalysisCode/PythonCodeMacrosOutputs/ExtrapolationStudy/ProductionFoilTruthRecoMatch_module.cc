@@ -1,3 +1,38 @@
+//----------------------------------------------------------------------------------
+//
+// ProductionFoilTruthRecoMatch_module.cc
+//
+// Purpose:
+//   Audit saved reconstructed intersections on each selected electron's MC
+//   production foil. The module reads existing KalSeeds and truth associations,
+//   resolves a unique birth foil using the stopping-target geometry, and counts
+//   stored ST_Foils records with that exact foil index.
+//
+// Selection and matching:
+//   A selected track has reconstructed electron hypothesis and downstream
+//   tracker direction. Truth resolution is a separate requirement for evaluating
+//   its production-foil match. Fit quality is recorded for diagnosis.
+//   Raw matches retain all saved entries on the production foil; usable matches
+//   additionally require an in-bounds entry that is not marked as a gap.
+//
+// Output conventions:
+//   events  -> one row per event, with aligned pft_* vectors for all input tracks
+//   summary -> aggregate counts written when endJob is reached
+//   runs    -> aggregate counts for each processed run in this job
+//   foils   -> global geometry used for each run's production-foil assignment
+//
+//   Unknown counts stay at -1; measured zeros are assigned only after a unique
+//   production foil is resolved. anyMatched requires one selected matched track;
+//   allMatched requires at least one selected track and every selected track
+//   evaluable and matched. Events with zero selected tracks are retained.
+//
+// Usage:
+//   Build in Offline and run ProductionFoilTruthRecoMatch.fcl, or use
+//   run_production_foil_match.py to retain per-input configuration and logs.
+//   The input job's geometry and conditions must match this analysis job.
+//
+//----------------------------------------------------------------------------------
+
 // ProductionFoilTruthRecoMatch: a read-only audit of SAVED KalIntersections.
 // Install this file in Offline/Analyses/src/. No new ART product/dictionary.
 // It never extrapolates a helix or treats a missing record as proof of a miss.
@@ -31,6 +66,10 @@
 
 namespace mu2e {
 namespace {
+//============================================================================
+// Missing Values, Truth Status, and Reconstructed Direction Helpers
+//============================================================================
+
 constexpr double missing = std::numeric_limits<double>::quiet_NaN();
 // A stable diagnostic status, NOT a selection bit or ART exception code.
 // Status 0 alone permits interpreting pft_has_saved as a yes/no result.
@@ -55,11 +94,15 @@ bool sameParticle(SimParticle const& sp, SimPartStub const& stub) {
 // Fall back to a stored segment containing that time; never propagate it.
 // Return +1 downstream, -1 upstream, 0 unknown. source: 1 surface, 2 segment.
 int trackerDirection(KalSeed const& k, int& source) {
+  // Use the range of finite active-hit times to locate the fitted track in
+  // the tracker. Birth momentum can point elsewhere for reflected particles.
   double lo=std::numeric_limits<double>::infinity(), hi=-lo;
   for(auto const& h:k.hits()) if(h.flag().hasAllProperties(StrawHitFlag::active)
       && std::isfinite(h._ptoca)) { lo=std::min(lo,double(h._ptoca)); hi=std::max(hi,double(h._ptoca)); }
   double ref=std::isfinite(lo) ? 0.5*(lo+hi) : missing;
   double best=std::numeric_limits<double>::infinity(), pz=missing;
+  // Prefer the nearest valid tracker-surface time. Without a finite hit-time
+  // reference, the smallest stored eligible intersection time wins instead.
   for(auto const& x:k.intersections()) {
     auto id=x.surfaceId().id();
     bool tracker=id==SurfaceIdDetail::TT_Front || id==SurfaceIdDetail::TT_Mid ||
@@ -69,6 +112,8 @@ int trackerDirection(KalSeed const& k, int& source) {
     if(d<best) { best=d; pz=x.momentum3().Z(); source=1; }
   }
   if(!std::isfinite(pz) && std::isfinite(ref)) {
+    // Only inspect already saved segment states covering the reference time.
+    // No new trajectory propagation is performed by this fallback.
     for(auto const& s:k.segments()) if(ref>=s.tmin() && ref<=s.tmax()) {
       double d=std::abs(s.tref()-ref);
       if(d<best && std::isfinite(s.momentum3().Z())) { best=d; pz=s.momentum3().Z(); source=2; }
@@ -77,6 +122,10 @@ int trackerDirection(KalSeed const& k, int& source) {
   return std::isfinite(pz) ? (pz>0 ? 1 : (pz<0 ? -1 : 0)) : 0;
 }
 }
+
+//============================================================================
+// Aligned Track Payload and Analyzer State
+//============================================================================
 
 // One row per event, with aligned vectors: element i always refers to the
 // same input track in ALL pft_* vectors. This avoids repeating event IDs for
@@ -137,6 +186,8 @@ private:
   Int_t nTracks_=0, nSelected_=0, nEvaluable_=0, nMatched_=0, nUsable_=0;
   Int_t nMissingInputs_=0, nDuplicatePtrs_=0, assnsAvailable_=0;
   Int_t anyMatched_=0, allMatched_=0; // all requires >=1 selected and ALL selected evaluable+matched
+  // ProductID plus key identifies an ART pointer within its event. The MC
+  // stub key alone is insufficient to establish identity across collections.
   std::vector<ULong64_t> trackKey_, mcKey_;
   std::vector<std::string> trackProduct_; // ART ProductID, qualified by event and input source
 #define DECLARE_INT(name) std::vector<int> name##_;
@@ -153,6 +204,10 @@ private:
   Int_t foilIndex_=0, foilId_=0;
   Double_t gx_=0,gy_=0,gz_=0,nx_=0,ny_=0,nz_=0,rin_=0,rout_=0,half_=0;
 };
+
+//============================================================================
+// Configuration and Product Consumption
+//============================================================================
 
 ProductionFoilTruthRecoMatch::ProductionFoilTruthRecoMatch(fhicl::ParameterSet const& p):
  art::EDAnalyzer(p), assnTag_(p.get<std::string>("KalSeedMCAssnsTag","SelectReco")),
@@ -172,7 +227,13 @@ ProductionFoilTruthRecoMatch::ProductionFoilTruthRecoMatch(fhicl::ParameterSet c
   if(!stepTag_.label().empty()) mayConsume<SurfaceStepCollection>(stepTag_);
 }
 
+//============================================================================
+// ROOT Trees, Provenance, and Run Geometry
+//============================================================================
+
 void ProductionFoilTruthRecoMatch::beginJob() {
+  // TFileService owns the trees and metadata. The runner controls its output
+  // filename through mu2e -T, keeping file ownership outside this module.
   art::ServiceHandle<art::TFileService> fs;
   fs->make<TNamed>("schema_version","1");
   fs->make<TNamed>("configuration",config_.c_str());
@@ -187,6 +248,8 @@ void ProductionFoilTruthRecoMatch::beginJob() {
   events_->Branch("pft_any_matched",&anyMatched_); events_->Branch("pft_all_matched",&allMatched_);
   events_->Branch("pft_track_key",&trackKey_); events_->Branch("pft_track_product",&trackProduct_);
   events_->Branch("pft_mc_key",&mcKey_);
+  // Reuse the same field lists for booking, clearing, and per-track defaults.
+  // This keeps each vector's row count synchronized through early exits.
 #define BOOK_INT(name) events_->Branch("pft_" #name,&name##_);
   PFT_INT_FIELDS(BOOK_INT)
   PFT_DOUBLE_FIELDS(BOOK_INT)
@@ -194,6 +257,8 @@ void ProductionFoilTruthRecoMatch::beginJob() {
   summary_=fs->make<TTree>("summary","One record per successfully finished job (add counts after merging)");
   runs_=fs->make<TTree>("runs","One record per run per job, not experiment-wide run exposure");
   runs_->Branch("run",&summaryRun_);
+  // Both summary trees use the same counter layout. Counts can be summed
+  // across job rows after ROOT merging before downstream fractions are formed.
   for(auto t:{summary_,runs_}) {
 #define COUNT(name) t->Branch(#name,&row_.name);
     COUNT(events) COUNT(tracks) COUNT(selected) COUNT(evaluable) COUNT(matched)
@@ -207,6 +272,8 @@ void ProductionFoilTruthRecoMatch::beginJob() {
   geometry_->Branch("r_inner_mm",&rin_); geometry_->Branch("r_outer_mm",&rout_); geometry_->Branch("half_thickness_mm",&half_);
 }
 void ProductionFoilTruthRecoMatch::beginRun(art::Run const& r) {
+  // Preserve the actual geometry for every run, including the distinction
+  // between a foil's vector index (used by SurfaceId) and its geometry ID.
   run_=r.id().run(); GeomHandle<StoppingTarget> target;
   for(foilIndex_=0;foilIndex_<target->nFoils();++foilIndex_) {
     auto const& f=target->foil(foilIndex_); foilId_=f.id();
@@ -215,13 +282,22 @@ void ProductionFoilTruthRecoMatch::beginRun(art::Run const& r) {
     rin_=f.rIn();rout_=f.rOut();half_=f.halfThickness(); geometry_->Fill();
   }
 }
+
+//============================================================================
+// Event Inputs and Distinct Reconstructed Track Pointers
+//============================================================================
+
 void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
+  // Clear every event payload before reading input. Even an event containing
+  // no tracks must write its own empty vectors and zero scalar track counts.
   run_=e.id().run();subrun_=e.id().subRun();event_=e.id().event();
   nTracks_=nSelected_=nEvaluable_=nMatched_=nUsable_=nMissingInputs_=nDuplicatePtrs_=0;
   trackKey_.clear();trackProduct_.clear();mcKey_.clear();
 #define CLEAR(name) name##_.clear();
   PFT_INT_FIELDS(CLEAR) PFT_DOUBLE_FIELDS(CLEAR)
 #undef CLEAR
+  // Missing truth inputs are represented by diagnostic status values. Track
+  // collection availability follows the separate allowMissing_ policy below.
   art::Handle<KalSeedMCAssns> assns; e.getByLabel(assnTag_,assns);
   assnsAvailable_=assns.isValid();
   art::Handle<SimParticleCollection> sims;
@@ -233,6 +309,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
   if(assns.isValid()) for(auto const& a:*assns) if(a.first.isNonnull()) matches[a.first].insert(a.second);
   std::set<KalSeedPtr> seen; GeomHandle<StoppingTarget> target;
   for(size_t slot=0;slot<trackTags_.size();++slot) {
+    // Accept either an owning KalSeedCollection or a selected pointer list
+    // under each configured tag, preserving the original pointer identity.
     std::vector<KalSeedPtr> ptrs;
     art::Handle<KalSeedCollection> ks; e.getByLabel(trackTags_[slot],ks);
     if(ks.isValid()) for(size_t i=0;i<ks->size();++i) ptrs.emplace_back(ks,i);
@@ -242,9 +320,13 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
           << "Missing KalSeed or KalSeedPtr collection " << trackTags_[slot].encode(); continue; }
     }
     for(auto const& ptr:ptrs) {
+      // The same pointer may occur in several configured lists. Count it once
+      // per event; distinct fits to the same MC particle remain distinct tracks.
       if(ptr.isNull() || !ptr.isAvailable()) throw cet::exception("INPUT") << "Unavailable configured KalSeed pointer";
       if(!seen.insert(ptr).second) { ++nDuplicatePtrs_; continue; }
       auto const& k=*ptr; ++nTracks_;
+      // Append defaults to every vector before checking truth availability.
+      // Each continue below leaves a complete diagnostic row for this track.
 #define ADD_INT(name) name##_.push_back(-1);
       PFT_INT_FIELDS(ADD_INT)
 #undef ADD_INT
@@ -254,6 +336,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       trackKey_.push_back(ptr.key()); mcKey_.push_back(std::numeric_limits<ULong64_t>::max());
       std::ostringstream pid;pid<<ptr.id();trackProduct_.push_back(pid.str());
       input_slot_.back()=slot;reco_pdg_.back()=int(k.particle());
+      // Selection is reconstructed-only and independent of truth association.
+      // A selected track with unresolved truth stays in nSelected_.
       int src=0; direction_.back()=trackerDirection(k,src); direction_source_.back()=src;
       bool selected=k.particle()==PDGCode::e_minus && direction_.back()==1;
       selected_.back()=selected; nSelected_+=selected;
@@ -261,6 +345,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       fit_ok_.back()=k.status().hasAllProperties(TrkFitFlag::FitOK);
       n_intersections_.back()=k.intersections().size(); n_stored_foil_.back()=n_invalid_foil_index_.back()=0;
       std::set<int> indices;
+      // Audit all saved foil records before resolving the production foil.
+      // The set counts distinct indices, while n_stored_foil_ retains repeats.
       for(auto const& x:k.intersections()) if(x.surfaceId().id()==SurfaceIdDetail::ST_Foils) {
         ++n_stored_foil_.back();int idx=x.surfaceId().index();indices.insert(idx);
         if(idx<0 || idx>=target->nFoils()) ++n_invalid_foil_index_.back();
@@ -268,6 +354,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       n_unique_foil_.back()=indices.size(); birth_source_.back()=sim_identity_status_.back()=0;
       mc_step_status_.back()=steps.isValid()?2:0; n_foil_candidates_.back()=0;
       // Record all input tracks for auditing, but primary totals select reco e- downstream.
+      // The association map stores unique MC pointers. Several distinct
+      // associated KalSeedMC objects are reported rather than ranked here.
       auto m=matches.find(ptr);
       truth_status_.back()=noAssociation;
       if(m==matches.end() || m->second.empty()) continue;
@@ -283,6 +371,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       CLHEP::Hep3Vector birth(stub._pos.x(),stub._pos.y(),stub._pos.z());
       birth_pz_.back()=stub._mom.pz();birth_source_.back()=1;
       art::Ptr<SimParticle> matched;
+      // Begin with the contributor stub's birth. Use the optional full
+      // collection only after verifying its candidate against that stub.
       if(sims.isValid() && sims->find(stub._spkey)!=sims->end()) {
         auto candidate=stub.simParticle(sims);
         if(candidate.isAvailable() && sameParticle(*candidate,stub)) {
@@ -290,6 +380,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
           // Follow only simulation-stage continuation (selfParent), never physics ancestors.
           auto origin=candidate; bool complete=true;
           std::set<art::Ptr<SimParticle>> visited;
+          // A cycle or unavailable continuation prevents a reliable origin.
+          // Track visited pointers to avoid looping through malformed ancestry.
           while(origin->selfParent()) {
             if(!visited.insert(origin).second || origin->parent().isNull() || !origin->parent().isAvailable()) { complete=false;break; }
             origin=origin->parent();
@@ -305,6 +397,8 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       // Birth is inside a finite foil slab, NOT necessarily on its midplane.
       // Geometry uses GLOBAL centers here, so no DetectorSystem translation is needed.
       // SurfaceId index is the foil VECTOR index; foil.id() is recorded separately.
+      // Test every foil because tolerance can make several slabs compatible.
+      // A nearest-center choice would hide that ambiguity from downstream users.
       for(int fi=0;fi<target->nFoils();++fi) {
         auto const& f=target->foil(fi);auto c=f.centerInMu2e();auto n=f.normal();
         if(production_foil::contains({birth.x(),birth.y(),birth.z()},
@@ -316,12 +410,15 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
         truth_status_.back()=n_foil_candidates_.back()==0?outsideFoils:ambiguousFoil;
         production_foil_.back()=-1;continue;
       }
+      // Only this uniquely resolved case turns unknown (-1) into measured
+      // counts. Raw entries need neither inBounds() nor a non-gap flag.
       truth_status_.back()=valid;n_saved_.back()=n_inbounds_.back()=n_usable_.back()=0;
       SurfaceId wanted(SurfaceIdDetail::ST_Foils,production_foil_.back());
       for(auto const& x:k.intersections()) if(production_foil::exactSurface(x.surfaceId().id(),x.surfaceId().index(),wanted.id(),wanted.index())) {
         ++n_saved_.back(); if(x.inBounds()) { ++n_inbounds_.back();if(!x.gap()) ++n_usable_.back(); }
       }
       has_saved_.back()=n_saved_.back()>0;has_usable_.back()=n_usable_.back()>0;
+      // Track-level scalar totals use Boolean presence, not entry multiplicity.
       if(selected) { ++nEvaluable_;nMatched_+=has_saved_.back();nUsable_+=has_usable_.back(); }
       // Optional independent MC surface-record count. Full pointer equality, not key only.
       // Zero is meaningful only when collection AND particle identity are available.
@@ -332,15 +429,26 @@ void ProductionFoilTruthRecoMatch::analyze(art::Event const& e) {
       }
     }
   }
+  // Derive event flags only after every input track has been examined. The
+  // nonempty requirement avoids treating zero-selected events as all matched.
   anyMatched_=nMatched_>0;allMatched_=nSelected_>0 && nMatched_==nSelected_;
   events_->Fill();
+  // Add the identical contribution to job and run totals. These unweighted
+  // counts describe processed inputs and do not estimate generated exposure.
   for(auto c:{&total_,&byRun_[run_]}) {
     ++c->events;c->tracks+=nTracks_;c->selected+=nSelected_;c->evaluable+=nEvaluable_;
     c->matched+=nMatched_;c->usable+=nUsable_;c->missingInputs+=nMissingInputs_;
     c->zeroSelected+=(nSelected_==0);c->anyMatched+=anyMatched_;c->allMatched+=allMatched_;
   }
 }
+
+//============================================================================
+// Completed-Job Summary
+//============================================================================
+
 void ProductionFoilTruthRecoMatch::endJob() {
+  // The Python reader compares these totals with those recomputed from events.
+  // Missing summary entries can therefore flag a job that did not finish.
   row_=total_;summary_->Fill();
   for(auto const& r:byRun_) { summaryRun_=r.first;row_=r.second;runs_->Fill(); }
 }
@@ -348,3 +456,4 @@ void ProductionFoilTruthRecoMatch::endJob() {
 #undef PFT_DOUBLE_FIELDS
 }
 DEFINE_ART_MODULE(mu2e::ProductionFoilTruthRecoMatch)
+
