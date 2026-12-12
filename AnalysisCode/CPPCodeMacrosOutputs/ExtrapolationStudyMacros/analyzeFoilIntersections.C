@@ -1,4 +1,4 @@
-// Production-foil audit of one ext.*.art file. Called once by the master.
+// Production-foil audit of one ext.*.root file. Called once by the master.
 // The event vectors are aligned by track index. A saved entry is a raw match.
 // Usable entries also pass the producer's bounds and gap checks.
 #include "TFile.h"
@@ -7,6 +7,7 @@
 #include "TTreeReader.h"
 #include "TTreeReaderValue.h"
 #include "TNamed.h"
+#include "FoilPresenceReport.h"
 #include <array>
 #include <map>
 #include <cmath>
@@ -15,8 +16,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <sstream>
 
-Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
+Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output, std::string* terminalText=nullptr,
+                                  FoilPlots* plots=nullptr) {
+  std::ostringstream printed;
   const std::string path = "ProductionFoilTruthRecoMatch/";
   auto tree = input.Get<TTree>((path+"events").c_str());
   if (!tree) throw std::runtime_error("Missing "+path+"events");
@@ -92,6 +96,7 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
     check(pft_mc_step_status->size()==size_t(size),"misaligned pft_mc_step_status");
     check(pft_n_mc_production_steps->size()==size_t(size),"misaligned pft_n_mc_production_steps");
     check(pft_mc_active_fraction->size()==size_t(size),"misaligned pft_mc_active_fraction");
+    std::set<int> birthFoils;
     int selected=0, evaluable=0, matched=0, usable=0;
     for (int i=0; i<size; ++i) {
       bool electron = (*pft_reco_pdg)[i]==11;
@@ -116,6 +121,9 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
       diagnostics["selected with stub birth"] += (*pft_birth_source)[i]==1;
       diagnostics["selected with active fraction above one"] += (*pft_mc_active_fraction)[i]>1;
       if (status!=0) continue; // Remains in the selected denominator.
+      const int birth=(*pft_production_foil)[i];
+      check(birth>=0,"resolved production foil has negative index");
+      birthFoils.insert(birth);
       ++evaluable;
       matched += saved>0;
       usable += usableEntries>0;
@@ -127,6 +135,10 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
         ++diagnostics["MC steps available"];
         ++diagnostics[(*pft_n_mc_production_steps)[i]>0 ? "positive MC steps" : "zero MC steps"];
       }
+    }
+    if(plots) for(int birth:birthFoils) {
+      ++plots->birthEvents[birth];
+      plots->maxFoil=std::max(plots->maxFoil,birth);
     }
     bool any = matched>0, all = selected>0 && matched==selected;
     check(selected==*n_downstream_electrons && evaluable==*n_evaluable &&
@@ -167,9 +179,9 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
     metric=name; numerator=n; denominator=d;
     fraction=d ? double(n)/d : std::numeric_limits<double>::quiet_NaN();
     rates.Fill();
-    std::cout<<"  "<<name<<" = "<<n<<"/"<<d<<" ("<<100*fraction<<"%)\n";
+    printed<<"  "<<name<<" = "<<n<<"/"<<d<<" ("<<100*fraction<<"%)\n";
   };
-  std::cout<<"Production foil intersections\n";
+  printed<<"Production foil intersections\n";
   rate("matched / selected tracks",totals[4],totals[2]);
   rate("matched / evaluable tracks",totals[4],totals[3]);
   rate("usable / evaluable tracks",totals[5],totals[3]);
@@ -200,5 +212,9 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output) {
   for(auto const& v:multiplicities) save("saved multiplicity",std::to_string(v.first),v.second);
   for(auto const& v:diagnostics) save("diagnostic",v.first,v.second);
   counts.Write();
+  printed<<"\n"<<foilPresenceReport(input,plots);
+  std::cout<<printed.str();
+  if(terminalText) *terminalText=printed.str();
   return totals[0];
 }
+

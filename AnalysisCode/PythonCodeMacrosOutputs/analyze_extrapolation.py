@@ -1,37 +1,40 @@
 #!/usr/bin/env python3
 #----------------------------------------------------------------------------------
-# Master postprocessing driver. Validates all four programs, then writes each
+# Master postprocessing driver. Validates the three extrapolation programs, then writes each
 # program's reports with its own script. Uses subprocess argument lists: input
 # filenames are never interpreted as shell commands. Original ROOT data stay read-only.
 #----------------------------------------------------------------------------------
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
 from check_extrapolation_output import check, program
+from extrapolation_plots import write_pdfs, format_foil_terminal
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--plots", action="store_true", help="Also create length and broad-comparison PDFs")
+    parser.add_argument("--output-dir", type=Path, default=Path("Outputs"))
+    plot_options = parser.add_mutually_exclusive_group()
+    plot_options.add_argument("--plots", action="store_true", help="Create PDFs (default; retained for command compatibility)")
+    plot_options.add_argument("--no-plots", action="store_true", help="Write tables/checks only")
     args = parser.parse_args()
-    if args.output_dir.exists(): parser.error("Choose a new report directory; existing results are preserved")
+    if args.output_dir.exists() and any(args.output_dir.iterdir()):
+        parser.error("Choose an empty report directory; existing results are preserved")
     check(str(args.input))
-    args.output_dir.mkdir(parents=True)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
     def run(relative, *options):
         subprocess.run([sys.executable, str(program(relative)), str(args.input), *map(str, options)], check=True)
     run("ProductionFoilTruthRecoMatch/analyze_production_foil_match.py",
         "--json", args.output_dir / "foil.json", "--tracks-csv", args.output_dir / "foil_tracks.csv")
     length_options = ["--json", args.output_dir / "length.json", "--csv", args.output_dir / "length_regions.csv"]
-    if args.plots: length_options += ["--pdf", args.output_dir / "length.pdf"]
     run("TrajectoryLengthCompare/analyze_trajectory_length.py", *length_options)
-    run("Vertexing/TrajectoryTruthRecoCompare/Offline/Analyses/scripts/TrjectoryTruthRecoCompareCheck.py",
-        "--output", args.output_dir / "broad_check.json")
-    if args.plots:
-        run("Vertexing/TrajectoryTruthRecoCompare/Offline/Analyses/scripts/TrjectoryTruthRecoComparePlot.py",
-            "--output", args.output_dir / "broad.pdf", "--summary", args.output_dir / "broad_summary.json")
+    if not args.no_plots:
+        foil_terminal = format_foil_terminal(json.loads((args.output_dir / "foil.json").read_text()))
+        print(foil_terminal, end="")
+        write_pdfs(args.input, args.output_dir, foil_terminal=foil_terminal)
     print(f"Reports saved in {args.output_dir}; timing report is printed by its standalone checker.")
 
 

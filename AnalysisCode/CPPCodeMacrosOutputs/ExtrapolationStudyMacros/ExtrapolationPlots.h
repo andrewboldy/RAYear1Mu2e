@@ -1,97 +1,325 @@
 #ifndef EXTRAPOLATION_PLOTS_H
 #define EXTRAPOLATION_PLOTS_H
 #include "TCanvas.h"
+#include "TDirectory.h"
 #include "TFile.h"
+#include "TH1D.h"
+#include "TH2D.h"
+#include "TText.h"
+#include "TLine.h"
 #include "TSystem.h"
+#include "TTreeReader.h"
+#include "TTreeReaderValue.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
-#include <memory>
+#include <map>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
-#include "TH1D.h"
-#include "TLatex.h"
-#include "TROOT.h"
-#include "TTree.h"
-#include <algorithm>
-#include <fstream>
-#include <map>
-#include <sstream>
+#if __has_include("../ProductionFoilTruthRecoMatch/FoilPresenceReport.h")
+#include "../ProductionFoilTruthRecoMatch/FoilPresenceReport.h"
+#else
+#include "FoilPresenceReport.h"
+#endif
 
-// The TSV is installed next to this header and shared with Python. No shell calls.
-inline void writeExtrapolationPDFs(TFile& input, const std::string& directory,
-                                   const std::vector<std::string>& studies) {
-  std::string header=__FILE__;
-  auto slash=header.find_last_of("/\\");
-  std::string config=(slash==std::string::npos ? "" : header.substr(0,slash+1))+"extrapolation_histograms.tsv";
-  std::ifstream stream(config);
-  if(!stream) throw std::runtime_error("Cannot read histogram definitions: "+config);
-  std::vector<std::vector<std::string>> specs;
-  std::string line;
-  while(std::getline(stream,line)) {
-    if(line.empty() || line[0]=='#') continue;
-    std::stringstream row(line); std::vector<std::string> fields; std::string field;
-    while(std::getline(row,field,'\t')) fields.push_back(field);
-    if(fields.size()!=7) throw std::runtime_error("Malformed histogram definition");
-    specs.push_back(fields);
+namespace extrapolation {
+using Event = std::tuple<UInt_t,UInt_t,ULong64_t>;
+struct Sample { Event event; double value; };
+using Samples = std::vector<Sample>;
+struct Axis { int bins; double low, high; };
+
+inline Axis integerAxis(double lo,double hi) {
+  // Keep half-integer edges; group large multiplicities into at most 100 bins.
+  double width=std::max(1.,std::ceil((hi-lo+1)/100.));
+  int bins=int(std::ceil((hi-lo+1)/width));
+  return {bins,lo-.5,lo-.5+bins*width};
+}
+
+inline Axis axisFor(const Samples& values,bool integer,bool symmetric) {
+  double lo=0,hi=0;
+  if(!values.empty()) {
+    auto edges=std::minmax_element(values.begin(),values.end(),
+      [](const Sample& a,const Sample& b){return a.value<b.value;});
+    lo=edges.first->value; hi=edges.second->value;
   }
-  for(auto const& study:studies) {
-    std::string pdf=directory+"/"+study+".pdf";
-    if(!gSystem->AccessPathName(pdf.c_str())) throw std::runtime_error("PDF already exists: "+pdf);
+  if(symmetric) {
+    hi=std::max(std::abs(lo),std::abs(hi)); lo=-hi;
   }
-  for(auto const& study:studies) {
-    std::string pdf=directory+"/"+study+".pdf";
-    TCanvas canvas("extrapolation_pdf","Extrapolation histograms",1000,700);
-    canvas.Print((pdf+"[").c_str());
-    try {
-      for(auto const& spec:specs) {
-        if(spec[0]!=study) continue;
-        auto tree=input.Get<TTree>(spec[1].c_str());
-        if(!tree) throw std::runtime_error("Missing histogram tree "+spec[1]);
-        const auto oldEstimate=tree->GetEstimate();
-        std::string selection="TMath::Finite("+spec[2]+")";
-        if(!spec[3].empty()) selection+="&&("+spec[3]+")";
-        auto n=tree->Draw(spec[2].c_str(),selection.c_str(),"goff");
-        if(n>=tree->GetEstimate()) {
-          tree->SetEstimate(n+1);
-          n=tree->Draw(spec[2].c_str(),selection.c_str(),"goff");
-        }
-        if(n<0) { tree->SetEstimate(oldEstimate); throw std::runtime_error("Invalid histogram expression: "+spec[2]); }
-        std::vector<double> values;
-        if(n) values.assign(tree->GetV1(),tree->GetV1()+n);
-        tree->SetEstimate(oldEstimate);
-        canvas.Clear();
-        canvas.SetBottomMargin(.18);
-        std::unique_ptr<TH1D> hist;
-        if(spec[6]=="category" && n) {
-          std::map<double,Long64_t> counts;
-          for(auto v:values) ++counts[v];
-          hist.reset(new TH1D("extrapolation_plot",spec[4].c_str(),counts.size(),0,counts.size()));
-          int bin=0;
-          for(auto const& item:counts) {
-            ++bin; hist->SetBinContent(bin,item.second);
-            hist->GetXaxis()->SetBinLabel(bin,std::to_string(static_cast<Long64_t>(item.first)).c_str());
-          }
-        } else {
-          double lo=0,hi=1;
-          if(n) {
-            auto range=std::minmax_element(values.begin(),values.end()); lo=*range.first; hi=*range.second;
-            double pad=hi>lo ? (hi-lo)*.01 : std::max(1.,std::abs(lo)*.01);
-            lo-=pad; hi+=pad;
-          }
-          hist.reset(new TH1D("extrapolation_plot",spec[4].c_str(),60,lo,hi));
-          for(auto v:values) hist->Fill(v);
-        }
-        hist->SetDirectory(nullptr); hist->SetStats(false);
-        hist->GetXaxis()->SetTitle(spec[5].c_str());
-        hist->GetYaxis()->SetTitle(("Entries (finite selected N="+std::to_string(n)+")").c_str());
-        hist->Draw("HIST");
-        TLatex caption; caption.SetNDC(); caption.SetTextSize(.022);
-        caption.DrawLatex(.12,.025,("Selection: "+(spec[3].empty()?"all rows":spec[3])).c_str());
-        if(!n) caption.DrawLatex(.3,.5,"No finite selected entries");
-        canvas.Print(pdf.c_str());
+  if(integer) return integerAxis(std::min(0.,lo),std::max(0.,hi));
+  double pad=hi==lo ? std::max(.5,std::abs(hi)*.01) : (hi-lo)*.015;
+  return {61,lo-pad,hi+pad};
+}
+
+enum class Unit { Events, Tracks };
+
+// Event distributions measure occupancy: each event contributes at most once
+// to each numerical bin, even when multiple qualified tracks land there.
+inline size_t fill(TH1D& hist,const Samples& values,Unit unit) {
+  if(unit==Unit::Tracks) {
+    for(const auto& s:values) hist.Fill(s.value);
+    return values.size();
+  }
+  std::map<Event,std::set<int>> occupied;
+  for(const auto& s:values)
+    if(occupied[s.event].insert(hist.FindFixBin(s.value)).second) hist.Fill(s.value);
+  return occupied.size();
+}
+
+class Book {
+  TCanvas canvas_;
+  std::string pdf_, source_;
+  TDirectory& output_;
+  int page_=0;
+  void label(double x,double y,const std::string& value,double size,int font=42) {
+    TText text; text.SetNDC(); text.SetTextFont(font); text.SetTextSize(size);
+    text.DrawText(x,y,value.c_str());
+  }
+  void header(const std::string& title,const std::string& note) {
+    label(.09,.935,title,.043,62);
+    label(.09,.875,note,.026);
+    label(.09,.013,source_,.020);
+    label(.93,.94,std::to_string(++page_),.025);
+  }
+public:
+  Book(const std::string& pdf,TDirectory& output,const char* input)
+    :canvas_("extrapolation_pdf","Extrapolation analysis",1020,720),pdf_(pdf),source_(gSystem->BaseName(input)),output_(output) {
+    if(source_.size()>110) source_="..."+source_.substr(source_.size()-107);
+    source_="Input file: "+source_;
+    canvas_.SetFillColor(0);
+    canvas_.Print((pdf_+"[").c_str());
+  }
+  ~Book() { canvas_.Print((pdf_+"]").c_str()); }
+
+  void plot(TH1& hist,const std::string& note,const std::string& caption,bool zero=false) {
+    hist.SetDirectory(nullptr);
+    hist.SetStats(false);
+    bool heat=hist.GetDimension()==2;
+    canvas_.Clear(); canvas_.SetMargin(.135,heat?.18:.065,.18,.18);
+    canvas_.SetTicks(1,1);
+    for(auto a:{hist.GetXaxis(),hist.GetYaxis(),hist.GetZaxis()}) {
+      a->SetTitleFont(42); a->SetLabelFont(42); a->SetTitleSize(.036); a->SetLabelSize(.031);
+      a->SetNdivisions(508);
+    }
+    hist.GetYaxis()->SetTitleOffset(1.4);
+    hist.GetXaxis()->SetTitleOffset(1.15);
+    hist.GetZaxis()->SetTitleOffset(1.0);
+    hist.SetLineColor(kBlue+2); hist.SetLineWidth(2);
+    if(!heat) {
+      hist.SetFillColor(kAzure-9); hist.SetMinimum(0);
+      hist.SetMaximum(std::max(1.,hist.GetMaximum()*1.16));
+    }
+    if(output_.WriteTObject(&hist)<=0) throw std::runtime_error("Cannot save histogram "+std::string(hist.GetName()));
+    std::string title=hist.GetTitle(); hist.SetTitle("");
+    hist.Draw(heat?"COLZ":"HIST");
+    header(title,note);
+    TLine line;
+    if(zero) {
+      line.SetLineStyle(2); line.SetLineColor(kGray+2);
+      line.DrawLine(0,0,0,hist.GetMaximum());
+    }
+    if(hist.GetEntries()==0) label(.35,.50,"No qualifying measurements",.032);
+    label(.09,.047,caption,.025);
+    canvas_.Print(pdf_.c_str());
+    canvas_.Clear();
+  }
+
+  void distribution(const char* name,const std::string& title,const std::string& x,
+                    const std::string& note,const Samples& values,Unit unit=Unit::Events,
+                    bool integer=false,bool symmetric=false) {
+    auto a=axisFor(values,integer,symmetric);
+    TH1D hist(name,title.c_str(),a.bins,a.low,a.high); hist.SetDirectory(nullptr);
+    hist.GetXaxis()->SetTitle(x.c_str());
+    bool events=unit==Unit::Events;
+    hist.GetYaxis()->SetTitle(events?"Distinct events per bin":"Tracks per bin");
+    auto n=fill(hist,values,unit);
+    std::string caption=events ? "Distinct events = "+std::to_string(n)+". Measurements = "+
+      std::to_string(values.size())+". Each event counts once per occupied bin." :
+      "Track measurements = "+std::to_string(n)+".";
+    if(integer && a.bins<=15)
+      for(int bin=1;bin<=a.bins;++bin)
+        hist.GetXaxis()->SetBinLabel(bin,std::to_string(std::llround(hist.GetBinCenter(bin))).c_str());
+    plot(hist,note,caption,symmetric);
+  }
+
+  void textPage(const std::string& title,const std::string& note,const std::string& body) {
+    canvas_.Clear(); header(title,note);
+    std::istringstream lines(body); std::string text; double y=.805;
+    while(std::getline(lines,text)) { label(.10,y,text,.026); y-=.034; }
+    canvas_.Print(pdf_.c_str()); canvas_.Clear();
+  }
+};
+
+inline void foilPages(Book& b,const FoilPlots& data,const std::string& terminal) {
+  const std::string index="Stopping-target foil index";
+  if(data.maxFoil>100000) throw std::runtime_error("Invalid geometry foil index");
+  auto byIndex=[&](const char* name,const char* title,const char* y,const char* note,
+                   const std::map<int,Long64_t>& counts) {
+    TH1D hist(name,title,data.maxFoil+1,-.5,data.maxFoil+.5);
+    Long64_t total=0;
+    for(const auto& c:counts) { hist.SetBinContent(c.first+1,c.second); total+=c.second; }
+    hist.SetEntries(total);
+    hist.GetXaxis()->SetTitle(index.c_str()); hist.GetYaxis()->SetTitle(y);
+    b.plot(hist,note,"Total across foil indices = "+std::to_string(total));
+  };
+  byIndex("birth_events","Events by MC production foil","Distinct events per foil",
+          "Resolved birth of a selected downstream electron. An event counts once per occupied foil.",data.birthEvents);
+  if(data.hasPresence) {
+    const char* names[]={"mc_records","reco_records","mc_presence","reco_presence","matched","missed"};
+    const char* titles[]={"Saved MC foil intersections","Usable reconstructed foil intersections",
+      "Foils crossed by the MC contributor","Foils intersected by the fitted track",
+      "Matching MC and reco foil indices","Missed MC foil indices"};
+    const char* notes[]={"Every saved SurfaceStep of the verified contributor, including repeated records.",
+      "Every in-bounds, non-gap KalIntersection, including repeated records.",
+      "One count per selected track and foil with at least one saved MC step.",
+      "One count per selected track and foil with at least one usable reco intersection.",
+      "One count per track and foil with both a saved MC step and a usable reco intersection.",
+      "One count per track and foil with a saved MC step and zero usable reco intersections."};
+    for(size_t i=0;i<6;++i) {
+      std::map<int,Long64_t> counts;
+      for(const auto& row:data.counts) counts[row.first]=row.second[i];
+      byIndex(names[i],titles[i],i<2?"Intersection records per foil":"Track-foil pairs per foil",notes[i],counts);
+    }
+    for(bool mc:{true,false}) {
+      Samples values; std::vector<std::pair<int,double>> resolved;
+      for(const auto& t:data.tracks) {
+        if(mc && !t.known) continue;
+        double n=mc?t.mc:t.reco;
+        values.push_back({{},n});
+        if(t.birth>=0) resolved.emplace_back(t.birth,n);
       }
-    } catch(...) { canvas.Print((pdf+"]").c_str()); gSystem->Unlink(pdf.c_str()); throw; }
-    canvas.Print((pdf+"]").c_str());
+      std::string side=mc?"MC":"Reco";
+      std::string x=mc?"Saved MC foil steps per track":"Usable reco foil intersections per track";
+      b.distribution(mc?"mc_per_track":"reco_per_track",side+" foil intersections per selected track",x,
+        mc?"Verified contributor with available MC steps. Zero is a measured count.":
+           "All selected tracks. Repeated in-bounds, non-gap records count separately.",values,Unit::Tracks,true);
+      double maxCount=0;
+      for(auto const& point:resolved) maxCount=std::max(maxCount,point.second);
+      auto a=integerAxis(0,maxCount);
+      TH2D hist(mc?"mc_vs_birth":"reco_vs_birth",(side+" intersection count by MC production foil").c_str(),
+                data.maxFoil+1,-.5,data.maxFoil+.5,a.bins,a.low,a.high);
+      hist.GetXaxis()->SetTitle("MC production foil index"); hist.GetYaxis()->SetTitle(x.c_str());
+      hist.GetZaxis()->SetTitle("Tracks per bin");
+      for(auto const& point:resolved) hist.Fill(point.first,point.second);
+      b.plot(hist,"Each selected track with a resolved MC production foil contributes one entry.",
+             "Tracks with measured multiplicity and resolved production foil = "+std::to_string(resolved.size()));
+    }
+  } else {
+    b.textPage("All-foil intersections unavailable","The input predates the foil_presence table.",
+      "Per-index records, match and miss counts, and multiplicity maps require the all-foil table.\n"
+      "Run the all-foil analyzer on the original reconstructed ART input to populate these pages.");
+  }
+  b.textPage("Foil terminal summary","Birth-foil match counts use saved reco records. Usable records also pass bounds and gap checks.",terminal);
+}
+
+struct EventReader {
+  TTreeReaderValue<UInt_t> run,subrun;
+  TTreeReaderValue<ULong64_t> event;
+  explicit EventReader(TTreeReader& r):run(r,"run"),subrun(r,"subrun"),event(r,"event") {}
+  Event id() { return {*run,*subrun,*event}; }
+};
+
+inline void add(Samples& dst,const Event& id,double value) {
+  if(std::isfinite(value)) dst.push_back({id,value});
+}
+
+struct RegionSamples {
+  Samples mc,reco,pairedMC,pairedReco,residual,mcCount,recoCount,countResidual;
+};
+struct LengthData {
+  std::array<RegionSamples,3> regions;
+  Samples birth,flight;
+  bool available=false;
+};
+
+inline LengthData readRegions(TTree* tree) {
+  LengthData data;
+  if(!tree) return data;
+  data.available=true;
+  TTreeReader r(tree); EventReader ids(r);
+  TTreeReaderValue<int> region(r,"region"),valid(r,"valid"),mcN(r,"mc_segment_count"),recoN(r,"reco_segment_count");
+  TTreeReaderValue<double> mc(r,"mc_length_mm"),reco(r,"reco_length_mm"),mb(r,"mc_begin_ns"),
+    me(r,"mc_end_ns"),rb(r,"reco_begin_ns"),re(r,"reco_end_ns");
+  Long64_t rows=0;
+  while(r.Next()) {
+    ++rows;
+    if(*region<0 || *region>2) throw std::runtime_error("Invalid length region");
+    Event id=ids.id();
+    if(*region==1) {
+      add(data.birth,id,*mb);
+      if(std::isfinite(*mb) && std::isfinite(*rb) && *me>*mb && *re>*rb)
+        add(data.flight,id,(*me-*mb)-(*re-*rb));
+    }
+    // Both schema versions store NaN for a failed side. The original file
+    // already has complete standalone lengths for some unpaired tracks.
+    auto& d=data.regions[*region];
+    if(std::isfinite(*mc)&&*mc>0) { add(d.mc,id,*mc); add(d.mcCount,id,*mcN); }
+    if(std::isfinite(*reco)&&*reco>0) { add(d.reco,id,*reco); add(d.recoCount,id,*recoN); }
+    if(*valid) {
+      add(d.pairedMC,id,*mc); add(d.pairedReco,id,*reco);
+      add(d.residual,id,*reco-*mc);
+      add(d.countResidual,id,double(*recoN)-*mcN);
+    }
+  }
+  if(rows!=tree->GetEntries()) throw std::runtime_error("Incomplete read of length regions");
+  return data;
+}
+
+inline void lengthPages(Book& b,const LengthData& data) {
+  const char* regions[]={"Tracker interval","Pre-tracker extrapolation","Full measured interval"};
+  const char* notes[]={"Entrance to the last active tracker or calorimeter constraint.",
+    "Production plane to the unique forward tracker entrance.",
+    "Production plane to the last active tracker or calorimeter constraint."};
+  for(int i:{2,0,1}) {
+    const auto& d=data.regions[i]; std::string prefix=std::string(regions[i])+" | ";
+    std::string suffix="_"+std::to_string(i);
+    std::string note=notes[i];
+    b.distribution(("mc_length"+suffix).c_str(),prefix+"MC polyline length","MC length [mm]",note,d.mc,Unit::Tracks);
+    b.distribution(("reco_length"+suffix).c_str(),prefix+"Reconstructed arc length","Reco length [mm]",note,d.reco,Unit::Tracks);
+    b.distribution(("paired_mc_length"+suffix).c_str(),prefix+"MC length on paired tracks","MC length [mm]",note,d.pairedMC,Unit::Tracks);
+    b.distribution(("paired_reco_length"+suffix).c_str(),prefix+"Reco length on paired tracks","Reco length [mm]",note,d.pairedReco,Unit::Tracks);
+    b.distribution(("length_residual"+suffix).c_str(),prefix+"Length residual","Reco - MC [mm]",note,d.residual,Unit::Tracks,false,true);
+    // Preserve the original full-interval object names for existing ROOT clients.
+    auto countSuffix=i==2?std::string{}:suffix;
+    b.distribution(("mc_segments"+countSuffix).c_str(),prefix+"MC chords","Original MC chords",note,d.mcCount,Unit::Tracks,true);
+    b.distribution(("reco_segments"+countSuffix).c_str(),prefix+"Reco pieces","Saved fitted pieces",note,d.recoCount,Unit::Tracks,true);
+    b.distribution(("segment_residual"+countSuffix).c_str(),prefix+"Segment-count residual","Reco pieces - MC chords",note,d.countResidual,Unit::Tracks,true,true);
   }
 }
+
+inline void timingPages(Book& b,TTree& tree,const LengthData& lengths) {
+  Samples mcTimes,recoTimes,raw,corrected;
+  TTreeReader r(&tree); EventReader ids(r);
+  TTreeReaderValue<double> mc(r,"mc_time"),reco(r,"reco_time"),dt(r,"corrected_dt");
+  TTreeReaderValue<int> status(r,"status");
+  Long64_t rows=0;
+  while(r.Next()) {
+    ++rows; Event id=ids.id();
+    add(mcTimes,id,*mc); add(recoTimes,id,*reco); add(raw,id,*mc-*reco);
+    if(*status==0) add(corrected,id,-*dt);
+  }
+  if(rows!=tree.GetEntries()) throw std::runtime_error("Incomplete timing track read");
+  if(lengths.available) b.distribution("mc_production_time","MC production time","SimParticle start global time [ns]",
+    "Matched particles with a finite pre-tracker MC start time in the length analyzer.",lengths.birth);
+  else b.textPage("MC production time unavailable","This file has no TrajectoryLengthCompare/regions tree.",
+                  "The timing tree stores entrance times. MC production time requires the pre-tracker region.");
+  b.distribution("mc_arrival","MC arrival at the tracker entrance","MC entrance VD step time [ns]",
+    "Unique forward MC entrance step. Includes measured MC arrivals when the fit has no crossing.",mcTimes);
+  b.distribution("reco_arrival","Reco arrival at the MC entrance plane","Reco crossing time at the MC step z [ns]",
+    "Unique forward fitted crossing at the MC step z. The nominal saved TT_Front is a separate surface.",recoTimes);
+  if(lengths.available) b.distribution("flight_residual","Production-to-entrance flight-time residual",
+    "MC flight time - reco flight time [ns]","Each flight time is entrance time minus production-plane time on its own trajectory.",
+    lengths.flight,Unit::Events,false,true);
+  else b.textPage("Flight-time residual unavailable","This file has no TrajectoryLengthCompare/regions tree.",
+                  "Both production and entrance endpoints are needed for each trajectory.");
+  b.distribution("arrival_residual","Same-plane arrival-time residual","MC arrival time - reco arrival time [ns]",
+    "Finite paired forward crossings at the MC entrance z, using the stored clocks without correction.",raw,Unit::Events,false,true);
+  b.distribution("corrected_arrival_residual","Clock-corrected arrival-time residual","Corrected MC - reco arrival time [ns]",
+    "Usable paired crossings, with bunch clock offsets applied and the nearest bunch period removed.",corrected,Unit::Events,false,true);
+}
+} // namespace extrapolation
 #endif
+

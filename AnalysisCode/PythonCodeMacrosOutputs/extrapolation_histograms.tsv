@@ -1,0 +1,44 @@
+# study	tree	field	selection	title	xlabel	kind
+foil	ProductionFoilTruthRecoMatch/events	pft_production_foil	pft_selected==1&&pft_truth_status==0	MC truth production foil	Foil index	foil
+foil	ProductionFoilTruthRecoMatch/foil_presence	foil_index	selected==1&&mc_present==1	MC truth foil crossings (once per track/foil)	Foil index	foil
+foil	ProductionFoilTruthRecoMatch/foil_presence	foil_index	selected==1&&reco_present==1	Reco trajectory foil intersections (in bounds, non-gap) (once per track/foil)	Foil index	foil
+foil	ProductionFoilTruthRecoMatch/foil_presence	foil_index	selected==1&&matched==1	Matching MC and reco foil intersections (once per track/foil)	Foil index	foil
+foil	ProductionFoilTruthRecoMatch/foil_presence	foil_index	selected==1&&missed==1	Missed MC foil intersections (no usable reco record) (once per track/foil)	Foil index	foil
+timing	TrackerEntranceTimeCompare/tracks	status		Entrance comparison status (all tracks)	Terminal status code	category
+timing	TrackerEntranceTimeCompare/tracks	raw_dt		Raw entrance residual (all finite rows)	Reco - MC [ns]	continuous
+timing	TrackerEntranceTimeCompare/tracks	clock_corrected_dt	status==0	Clock-corrected residual before folding	Residual [ns]	continuous
+timing	TrackerEntranceTimeCompare/tracks	corrected_dt	status==0	Clock and period corrected residual	Residual [ns]	continuous
+timing	TrackerEntranceTimeCompare/tracks	period_index	status==0	Removed bunch periods	Period index	category
+timing	TrackerEntranceTimeCompare/tracks	corrected_dt	status==0&&birth_direction==1	Corrected residual: direct	Residual [ns]	continuous
+timing	TrackerEntranceTimeCompare/tracks	corrected_dt	status==0&&birth_direction==-1	Corrected residual: reflected	Residual [ns]	continuous
+length	TrajectoryLengthCompare/regions	status	region==0	Detector: regional status (all rows)	Status bitmask (combined value)	category
+length	TrajectoryLengthCompare/regions	delta_length_mm	region==0&&valid==1	Detector: Reco - MC length [mm]	Reco - MC length [mm]	continuous
+length	TrajectoryLengthCompare/regions	fractional_length	region==0&&valid==1	Detector: (Reco - MC) / MC length	(Reco - MC) / MC length	continuous
+length	TrajectoryLengthCompare/regions	delta_segment_count	region==0&&valid==1	Detector: Reco pieces - MC chords	Reco pieces - MC chords	category
+length	TrajectoryLengthCompare/regions	mc_segment_count	region==0&&mc_valid==1	Detector: Original MC chord count	Original MC chord count	category
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==0&&mc_valid==1	Detector: MC length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==0&&valid==1	Detector: MC length (paired)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_segment_count	region==0&&reco_valid==1	Detector: Saved fitted piece count	Saved fitted piece count	category
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==0&&reco_valid==1	Detector: RECO length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==0&&valid==1	Detector: RECO length (paired)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	status	region==1	Extrapolation: regional status (all rows)	Status bitmask (combined value)	category
+length	TrajectoryLengthCompare/regions	delta_length_mm	region==1&&valid==1	Extrapolation: Reco - MC length [mm]	Reco - MC length [mm]	continuous
+length	TrajectoryLengthCompare/regions	fractional_length	region==1&&valid==1	Extrapolation: (Reco - MC) / MC length	(Reco - MC) / MC length	continuous
+length	TrajectoryLengthCompare/regions	delta_segment_count	region==1&&valid==1	Extrapolation: Reco pieces - MC chords	Reco pieces - MC chords	category
+length	TrajectoryLengthCompare/regions	mc_segment_count	region==1&&mc_valid==1	Extrapolation: Original MC chord count	Original MC chord count	category
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==1&&mc_valid==1	Extrapolation: MC length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==1&&valid==1	Extrapolation: MC length (paired)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_segment_count	region==1&&reco_valid==1	Extrapolation: Saved fitted piece count	Saved fitted piece count	category
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==1&&reco_valid==1	Extrapolation: RECO length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==1&&valid==1	Extrapolation: RECO length (paired)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	status	region==2	Total: regional status (all rows)	Status bitmask (combined value)	category
+length	TrajectoryLengthCompare/regions	delta_length_mm	region==2&&valid==1	Total: Reco - MC length [mm]	Reco - MC length [mm]	continuous
+length	TrajectoryLengthCompare/regions	fractional_length	region==2&&valid==1	Total: (Reco - MC) / MC length	(Reco - MC) / MC length	continuous
+length	TrajectoryLengthCompare/regions	delta_segment_count	region==2&&valid==1	Total: Reco pieces - MC chords	Reco pieces - MC chords	category
+length	TrajectoryLengthCompare/regions	mc_segment_count	region==2&&mc_valid==1	Total: Original MC chord count	Original MC chord count	category
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==2&&mc_valid==1	Total: MC length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	mc_length_mm	region==2&&valid==1	Total: MC length (paired)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_segment_count	region==2&&reco_valid==1	Total: Saved fitted piece count	Saved fitted piece count	category
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==2&&reco_valid==1	Total: RECO length (all measured)	Path length [mm]	continuous
+length	TrajectoryLengthCompare/regions	reco_length_mm	region==2&&valid==1	Total: RECO length (paired)	Path length [mm]	continuous
+
