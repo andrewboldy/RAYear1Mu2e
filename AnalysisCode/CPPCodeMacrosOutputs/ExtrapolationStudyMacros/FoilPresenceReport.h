@@ -22,6 +22,8 @@ struct FoilPlots {
   // Saved MC records, usable reco records, MC presence, reco presence, matched, missed.
   std::map<int,std::array<Long64_t,6>> counts;
   std::vector<Track> tracks;
+  // These legacy measurements cover only the track's true production foil.
+  std::vector<Track> birthOnly;
 };
 
 inline std::string foilPresenceReport(TFile& input, FoilPlots* plots=nullptr) {

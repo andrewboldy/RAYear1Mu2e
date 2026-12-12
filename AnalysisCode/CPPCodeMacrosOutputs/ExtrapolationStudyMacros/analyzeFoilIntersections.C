@@ -72,6 +72,7 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output, std::string*
   std::map<int,std::array<Long64_t,3>> byFoil;
   std::map<int,Long64_t> truthStatuses, multiplicities;
   std::map<std::string,Long64_t> diagnostics;
+  const bool needBirthOnly=plots && !input.Get<TTree>((path+"foil_presence").c_str());
   while (reader.Next()) {
     auto check = [&](bool ok, const char* reason) {
       if (!ok) throw std::runtime_error(path+"events entry "+
@@ -124,6 +125,12 @@ Long64_t analyzeFoilIntersections(TFile& input, TDirectory& output, std::string*
       const int birth=(*pft_production_foil)[i];
       check(birth>=0,"resolved production foil has negative index");
       birthFoils.insert(birth);
+      if(needBirthOnly) {
+        bool known=(*pft_mc_step_status)[i]==1;
+        int steps=(*pft_n_mc_production_steps)[i];
+        check(!known || steps>=0,"negative measured birth-foil MC count");
+        plots->birthOnly.push_back({birth,known,steps,usableEntries});
+      }
       ++evaluable;
       matched += saved>0;
       usable += usableEntries>0;

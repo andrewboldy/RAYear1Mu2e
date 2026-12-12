@@ -49,6 +49,13 @@ inline Axis axisFor(const Samples& values,bool integer,bool symmetric) {
   if(symmetric) {
     hi=std::max(std::abs(lo),std::abs(hi)); lo=-hi;
   }
+  if(integer && symmetric) {
+    int width=std::max(1,int(std::ceil((2*hi+1)/99.)));
+    if(width%2==0) ++width;
+    int halfBins=int(std::floor(hi/width+.5));
+    double edge=(halfBins+.5)*width;
+    return {2*halfBins+1,-edge,edge};
+  }
   if(integer) return integerAxis(std::min(0.,lo),std::max(0.,hi));
   double pad=hi==lo ? std::max(.5,std::abs(hi)*.01) : (hi-lo)*.015;
   return {61,lo-pad,hi+pad};
@@ -106,7 +113,7 @@ public:
     }
     hist.GetYaxis()->SetTitleOffset(1.4);
     hist.GetXaxis()->SetTitleOffset(1.15);
-    hist.GetZaxis()->SetTitleOffset(1.0);
+    hist.GetZaxis()->SetTitleOffset(1.55);
     hist.SetLineColor(kBlue+2); hist.SetLineWidth(2);
     if(!heat) {
       hist.SetFillColor(kAzure-9); hist.SetMinimum(0);
@@ -183,34 +190,52 @@ inline void foilPages(Book& b,const FoilPlots& data,const std::string& terminal)
       for(const auto& row:data.counts) counts[row.first]=row.second[i];
       byIndex(names[i],titles[i],i<2?"Intersection records per foil":"Track-foil pairs per foil",notes[i],counts);
     }
-    for(bool mc:{true,false}) {
-      Samples values; std::vector<std::pair<int,double>> resolved;
-      for(const auto& t:data.tracks) {
-        if(mc && !t.known) continue;
-        double n=mc?t.mc:t.reco;
-        values.push_back({{},n});
-        if(t.birth>=0) resolved.emplace_back(t.birth,n);
-      }
-      std::string side=mc?"MC":"Reco";
-      std::string x=mc?"Saved MC foil steps per track":"Usable reco foil intersections per track";
-      b.distribution(mc?"mc_per_track":"reco_per_track",side+" foil intersections per selected track",x,
-        mc?"Verified contributor with available MC steps. Zero is a measured count.":
-           "All selected tracks. Repeated in-bounds, non-gap records count separately.",values,Unit::Tracks,true);
-      double maxCount=0;
-      for(auto const& point:resolved) maxCount=std::max(maxCount,point.second);
-      auto a=integerAxis(0,maxCount);
-      TH2D hist(mc?"mc_vs_birth":"reco_vs_birth",(side+" intersection count by MC production foil").c_str(),
-                data.maxFoil+1,-.5,data.maxFoil+.5,a.bins,a.low,a.high);
-      hist.GetXaxis()->SetTitle("MC production foil index"); hist.GetYaxis()->SetTitle(x.c_str());
-      hist.GetZaxis()->SetTitle("Tracks per bin");
-      for(auto const& point:resolved) hist.Fill(point.first,point.second);
-      b.plot(hist,"Each selected track with a resolved MC production foil contributes one entry.",
-             "Tracks with measured multiplicity and resolved production foil = "+std::to_string(resolved.size()));
-    }
   } else {
     b.textPage("All-foil intersections unavailable","The input predates the foil_presence table.",
-      "Per-index records, match and miss counts, and multiplicity maps require the all-foil table.\n"
-      "Run the all-foil analyzer on the original reconstructed ART input to populate these pages.");
+      "The next two maps count intersections at each track's own production foil only.\n"
+      "Totals over all foils require running the updated analyzer on the original ART input.");
+  }
+
+  // A map entry is a track, including a measured zero. Unknown MC and
+  // unresolved birth indices cannot be assigned a coordinate in the MC map.
+  const auto& tracks=data.hasPresence ? data.tracks : data.birthOnly;
+  for(bool mc:{true,false}) {
+    Samples values;
+    std::vector<std::pair<int,double>> resolved;
+    double maxCount=0;
+    for(const auto& t:tracks) {
+      if(mc && !t.known) continue;
+      double n=mc?t.mc:t.reco;
+      values.push_back({{},n});
+      if(t.birth>=0) {
+        resolved.emplace_back(t.birth,n);
+        maxCount=std::max(maxCount,n);
+      }
+    }
+    std::string side=mc?"MC":"Reco";
+    std::string quantity=mc?"Saved MC steps":"Usable reco intersections";
+    if(data.hasPresence)
+      b.distribution(mc?"mc_per_track":"reco_per_track",side+" foil intersections per selected track",
+        quantity+" across all foils per track",mc?"Verified contributor with available MC steps. Zero is a measured count.":
+        "All selected tracks. Repeated in-bounds, non-gap records count separately.",values,Unit::Tracks,true);
+    auto a=integerAxis(0,maxCount);
+    const char* name=data.hasPresence ? (mc?"mc_vs_birth":"reco_vs_birth") :
+                                       (mc?"mc_birth_only_vs_birth":"reco_birth_only_vs_birth");
+    std::string scope=data.hasPresence?"All foils":"Production foil only";
+    TH2D hist(name,(scope+" | "+quantity+" per track").c_str(),
+              data.maxFoil+1,-.5,data.maxFoil+.5,a.bins,a.low,a.high);
+    hist.GetXaxis()->SetTitle("True production foil index");
+    hist.GetYaxis()->SetTitle((quantity+" per track").c_str());
+    hist.GetZaxis()->SetTitle("Tracks per bin");
+    for(auto const& point:resolved) hist.Fill(point.first,point.second);
+    // Multiplicities are integers. Label small ranges at the bin centers.
+    if(a.bins<=12) {
+      for(int bin=1;bin<=a.bins;++bin)
+        hist.GetYaxis()->SetBinLabel(bin,std::to_string(bin-1).c_str());
+    }
+    b.plot(hist,mc?"Verified MC contributor. Repeated saved steps count separately. Measured zeros are included.":
+                   "In-bounds, non-gap fit intersections. Repeated records count separately. Measured zeros are included.",
+           "Selected tracks with resolved production foil and measured count = "+std::to_string(resolved.size()));
   }
   b.textPage("Foil terminal summary","Birth-foil match counts use saved reco records. Usable records also pass bounds and gap checks.",terminal);
 }
@@ -232,13 +257,14 @@ struct RegionSamples {
 struct LengthData {
   std::array<RegionSamples,3> regions;
   Samples birth,flight;
-  bool available=false;
+  bool available=false,usesDiskFront=false;
 };
 
 inline LengthData readRegions(TTree* tree) {
   LengthData data;
   if(!tree) return data;
   data.available=true;
+  data.usesDiskFront=tree->GetBranch("reco_bridged_gaps")!=nullptr;
   TTreeReader r(tree); EventReader ids(r);
   TTreeReaderValue<int> region(r,"region"),valid(r,"valid"),mcN(r,"mc_segment_count"),recoN(r,"reco_segment_count");
   TTreeReaderValue<double> mc(r,"mc_length_mm"),reco(r,"reco_length_mm"),mb(r,"mc_begin_ns"),
@@ -260,8 +286,8 @@ inline LengthData readRegions(TTree* tree) {
     if(std::isfinite(*reco)&&*reco>0) { add(d.reco,id,*reco); add(d.recoCount,id,*recoN); }
     if(*valid) {
       add(d.pairedMC,id,*mc); add(d.pairedReco,id,*reco);
-      add(d.residual,id,*reco-*mc);
-      add(d.countResidual,id,double(*recoN)-*mcN);
+      add(d.residual,id,*mc-*reco);
+      add(d.countResidual,id,double(*mcN)-*recoN);
     }
   }
   if(rows!=tree->GetEntries()) throw std::runtime_error("Incomplete read of length regions");
@@ -269,24 +295,26 @@ inline LengthData readRegions(TTree* tree) {
 }
 
 inline void lengthPages(Book& b,const LengthData& data) {
-  const char* regions[]={"Tracker interval","Pre-tracker extrapolation","Full measured interval"};
-  const char* notes[]={"Entrance to the last active tracker or calorimeter constraint.",
+  const char* regions[]={"Detector interval","Pre-tracker extrapolation","Full measured interval"};
+  const char* notes[]={data.usesDiskFront?"Entrance to last active straw or matched calorimeter disk front.":
+    "Entrance to the last active tracker or calorimeter constraint.",
     "Production plane to the unique forward tracker entrance.",
+    data.usesDiskFront?"Production plane to last active straw or matched calorimeter disk front.":
     "Production plane to the last active tracker or calorimeter constraint."};
   for(int i:{2,0,1}) {
     const auto& d=data.regions[i]; std::string prefix=std::string(regions[i])+" | ";
     std::string suffix="_"+std::to_string(i);
     std::string note=notes[i];
-    b.distribution(("mc_length"+suffix).c_str(),prefix+"MC polyline length","MC length [mm]",note,d.mc,Unit::Tracks);
-    b.distribution(("reco_length"+suffix).c_str(),prefix+"Reconstructed arc length","Reco length [mm]",note,d.reco,Unit::Tracks);
-    b.distribution(("paired_mc_length"+suffix).c_str(),prefix+"MC length on paired tracks","MC length [mm]",note,d.pairedMC,Unit::Tracks);
-    b.distribution(("paired_reco_length"+suffix).c_str(),prefix+"Reco length on paired tracks","Reco length [mm]",note,d.pairedReco,Unit::Tracks);
-    b.distribution(("length_residual"+suffix).c_str(),prefix+"Length residual","Reco - MC [mm]",note,d.residual,Unit::Tracks,false,true);
+    b.distribution(("mc_length"+suffix).c_str(),prefix+"MC polyline length","MC length [mm]",note,d.mc,Unit::Events);
+    b.distribution(("reco_length"+suffix).c_str(),prefix+"Reconstructed arc length","Reco length [mm]",note,d.reco,Unit::Events);
+    b.distribution(("paired_mc_length"+suffix).c_str(),prefix+"MC length on paired tracks","MC length [mm]",note,d.pairedMC,Unit::Events);
+    b.distribution(("paired_reco_length"+suffix).c_str(),prefix+"Reco length on paired tracks","Reco length [mm]",note,d.pairedReco,Unit::Events);
+    b.distribution(("length_residual"+suffix).c_str(),prefix+"Length residual","MC - reco [mm]",note,d.residual,Unit::Events,false,true);
     // Preserve the original full-interval object names for existing ROOT clients.
     auto countSuffix=i==2?std::string{}:suffix;
     b.distribution(("mc_segments"+countSuffix).c_str(),prefix+"MC chords","Original MC chords",note,d.mcCount,Unit::Tracks,true);
     b.distribution(("reco_segments"+countSuffix).c_str(),prefix+"Reco pieces","Saved fitted pieces",note,d.recoCount,Unit::Tracks,true);
-    b.distribution(("segment_residual"+countSuffix).c_str(),prefix+"Segment-count residual","Reco pieces - MC chords",note,d.countResidual,Unit::Tracks,true,true);
+    b.distribution(("segment_residual"+countSuffix).c_str(),prefix+"Segment-count residual","MC chords - reco pieces",note,d.countResidual,Unit::Tracks,true,true);
   }
 }
 

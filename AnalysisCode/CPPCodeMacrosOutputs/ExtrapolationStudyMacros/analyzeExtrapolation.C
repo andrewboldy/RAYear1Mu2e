@@ -130,8 +130,8 @@ void analyzeExtrapolation(const char* filename, bool foil=DO_FOIL_INTERSECTIONS,
         extrapolation::Book book(staged[i],*reports.GetDirectory("TrackerEntranceTiming"),filename);
         extrapolation::timingPages(book,*input->Get<TTree>("TrackerEntranceTimeCompare/tracks"),regional);
       } else if(study=="length") {
-        // Eight track distributions per region, including independent lengths
-        // and native segment counts. All length residuals use reco minus MC.
+        // Eight distributions per region, including independent lengths
+        // and native segment counts. PDF residuals use MC minus reco.
         extrapolation::Book book(staged[i],*reports.GetDirectory("TrajectoryLength"),filename);
         extrapolation::lengthPages(book,regional);
       }
